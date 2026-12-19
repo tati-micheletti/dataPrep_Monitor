@@ -23,7 +23,7 @@
 #' @return Invisibly, a named list of output file paths per CORINE year.
 prepareLandcover <- function(landcoverRawDir, processedRoot, bboxVec, tokenJSONPath,
                               targetCRS, habitatResolutions, landscapeResolutions,
-                              pythonScriptPath, requirementsPath, force = FALSE) {
+                              pythonScriptPath, requirementsPath, force = FALSE, studyArea = NULL) {
 
   downloadLandcover(landcoverRawDir = landcoverRawDir,
                      bboxVec = bboxVec,
@@ -43,7 +43,8 @@ prepareLandcover <- function(landcoverRawDir, processedRoot, bboxVec, tokenJSONP
                       habitatResolutions = habitatResolutions,
                       landscapeResolutions = landscapeResolutions,
                       targetCRS = targetCRS,
-                      force = force)
+                      force = force,
+                      studyArea = studyArea)
   })
   names(outFiles) <- corineYears
 

@@ -49,6 +49,9 @@ defineModule(sim, list(
     defineParameter("speciesNameAliases", "character", NULL, NA, NA,
                     "Named character vector: name in the point-count file -> roster (Latin) name, for subspecies and variants that count as the roster species",
                     "(tools/sharedConfig.R: sharedDbirdNameAliases; e.g. Motacilla flava flava -> Motacilla flava)."),
+    defineParameter("borderCellsGermanPart", "logical", TRUE, NA, NA,
+                    "v7 (2026-12-18): TRUE = the land use and land cover proportions of a cell cut by the study-area border are taken over the part of the cell INSIDE the area (R/germanPart.R); FALSE = the behaviour up to v6, where the foreign part counted as 0 (no crop) and as unmapped land.",
+                    "Needs the official outline as the study area (sharedStudyArea$shapefile); cells wholly outside the outline are NA."),
     defineParameter("recordsBufferM", "numeric", 1000, NA, NA,
                     "Buffer (m) around the study area for the habitat and landscape scales: layers are cropped to the area plus this buffer and records inside it are kept (coastal routes have centroids in the water)."),
     defineParameter("climatePredictBufferM", "numeric", 50000, NA, NA,
@@ -370,7 +373,8 @@ doEvent.dataPrep_Monitor = function(sim, eventTime, eventType) {
           requirementsPath = file.path(modulePath(sim), currentModule(sim), "python", "requirements.txt"),
           force = P(sim)$rerunLanduse,
           preferHCTM = P(sim)$landusePreferHCTM,
-          recodeFile = P(sim)$landuseRecodeFile)
+          recodeFile = P(sim)$landuseRecodeFile,
+          studyArea = if (isTRUE(P(sim)$borderCellsGermanPart)) sim$studyArea else NULL)
       }
       # ! ----- STOP EDITING ----- ! #
     },
@@ -391,7 +395,8 @@ doEvent.dataPrep_Monitor = function(sim, eventTime, eventType) {
           landscapeResolutions = landscapeResolutions,
           pythonScriptPath = file.path(modulePath(sim), currentModule(sim), "python", "download_landcover.py"),
           requirementsPath = file.path(modulePath(sim), currentModule(sim), "python", "requirements.txt"),
-          force = P(sim)$rerunLandcover)
+          force = P(sim)$rerunLandcover,
+          studyArea = if (isTRUE(P(sim)$borderCellsGermanPart)) sim$studyArea else NULL)
       }
       # ! ----- STOP EDITING ----- ! #
     },

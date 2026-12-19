@@ -36,13 +36,16 @@
 #'   cached output already exists (e.g. a bug was found in the raw data).
 #' @param preferHCTM Logical. TRUE (default): HCTM first, CTM only where HCTM does not exist, recoded to HCTM classes. FALSE: the old rule.
 #' @param recodeFile Character. CTM -> HCTM recode matrix (`data/landuseRecodeCTMtoHCTM.csv`); only read for a year that needs it.
+#' @param studyArea SpatVector or NULL. v7 (2026-12-18): if given (the official outline, EPSG:3035), the proportions of border cells are taken over the part of the cell inside the outline
+#'   (`germanPart.R`); cells wholly outside are NA. NULL = the behaviour up to v6 (the foreign part of a border cell counts as 0).
 #' @return Invisibly, a named list of output file paths, keyed
 #'   `"habitat_<resM>"`/`"landscape_<resM>"`, or NULL if no raw file was
 #'   found for `year`.
 computeLanduse <- function(year, landuseRawDir, processedRoot,
                             habitatResolutions, landscapeResolutions,
                             targetCRS, force = FALSE,
-                            preferHCTM = TRUE, recodeFile = file.path("data", "landuseRecodeCTMtoHCTM.csv")) {
+                            preferHCTM = TRUE, recodeFile = file.path("data", "landuseRecodeCTMtoHCTM.csv"),
+                            studyArea = NULL) {
 
   # Raw files for this year: the CTM maps (Schwieder v202, Tetteh v302) and the HCTM map (Tetteh 2026)
   # 2026-11-25: the CTM file is found by pattern (findCtmFile(): highest version, finished before in-season, later month first), not by a name written into the code.
@@ -84,6 +87,7 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
   schemeTag <- if (!preferHCTM) paste0("legacy-ctm-first|classes=", if (is.na(classFile)) "NA" else basename(classFile)) else      # CTM-first rule: the tag now carries the source file (product version is in its name); 2026-11-19
     paste0("hctm-first|classes=", if (is.na(classFile)) "NA" else basename(classFile), "|hedges=", if (is.na(hedgeFile)) "NA" else basename(hedgeFile),
            if (recode && !is.null(recodeFile) && file.exists(recodeFile)) paste0("|recode=", unname(tools::md5sum(recodeFile))) else "")
+  if (!is.null(studyArea)) schemeTag <- paste0(schemeTag, "|germanPart=v2:", studyAreaFingerprint(studyArea, 0))         # v7: border cells over the German part; a file made another way is recomputed
   schemeMatches <- function(f) {
     sc <- paste0(f, ".scheme.txt")
     if (!file.exists(sc)) return(startsWith(schemeTag, "legacy"))                            # files without a record were made by the old rule
@@ -123,6 +127,10 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
   cropMap <- projectIfNeeded(terra::rast(classFile), targetCRS, method = "near")
   hedgeMap <- if (is.na(hedgeFile)) NULL else if (hedgeFile == classFile) cropMap else projectIfNeeded(terra::rast(hedgeFile), targetCRS, method = "near")
 
+  # v7 method B: pixels of the raw map inside the outline, counted once per map; every scale makes its German share from it
+  insideCrop <- if (!is.null(studyArea)) germanInsideRaster(cropMap, studyArea) else NULL
+  insideHedge <- if (is.null(studyArea) || is.null(hedgeMap)) NULL else if (identical(hedgeFile, classFile)) insideCrop else germanInsideRaster(hedgeMap, studyArea)
+
   allCatNames <- c("grassland", "winter_cereals", "summer_cereals", "maize",
                     "root_crops", "rapeseed", "sunflower", "vegetables",
                     "legumes", "hedges", "fallow", "grapevine", "hops",
@@ -140,12 +148,19 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
       fr <- lapply(names(ctmCats), function(cn) makeCategoryProportionLayer(cropMap, ctmCats[[cn]], s$res, cn, targetCRS))
       names(fr) <- names(ctmCats)
       mapped <- if (all(c("other_mapped", "nodata") %in% rownames(P))) makeMappedShareLayer(cropMap, s$res, targetCRS) else NULL      # 2026-11-06
+      if (!is.null(studyArea)) {                                                                                                  # v7: border cells over the German part (germanPart.R); BEFORE the recode
+        gShare <- germanShareFromInside(insideCrop, s$res, targetCRS)
+        fr <- lapply(fr, renormalizeToGermanPart, share = gShare)
+        if (!is.null(mapped)) mapped <- renormalizeToGermanPart(mapped, gShare)
+      }
       layers <- applyLanduseRecode(fr, P, mapped = mapped)
       layers[["hedges"]] <- fr[["hedges"]]
     } else {
+      gShare <- if (!is.null(insideCrop)) germanShareFromInside(insideCrop, s$res, targetCRS) else NULL
       for (cn in setdiff(names(classScheme$cats), "hedges")) {
         message("    ", nm, ": ", cn)
-        layers[[cn]] <- makeCategoryProportionLayer(cropMap, classScheme$cats[[cn]], s$res, cn, targetCRS)
+        lay <- makeCategoryProportionLayer(cropMap, classScheme$cats[[cn]], s$res, cn, targetCRS)
+        layers[[cn]] <- if (!is.null(gShare)) renormalizeToGermanPart(lay, gShare) else lay
       }
       if (is.null(hedgeMap)) {
         # no CTM map this year: hedges not mapped -- fill with NA
@@ -154,6 +169,7 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
         layers[["hedges"]] <- na
       } else {
         hl <- makeCategoryProportionLayer(hedgeMap, ctmCats[["hedges"]], s$res, "hedges", targetCRS)
+        if (!is.null(insideHedge)) hl <- renormalizeToGermanPart(hl, if (identical(hedgeFile, classFile)) gShare else germanShareFromInside(insideHedge, s$res, targetCRS))      # v7: over the German part, on the hedge map's own grid
         # The hedges come from CTM (10 m), the classes from HCTM (30 m): the two maps have another extent and another grid origin,
         # so the hedge layer is put on the grid of the class layers before they are stacked (found 2026-11-04: "[rast] extents do not match" in 2017)
         if (!isTRUE(terra::compareGeom(hl, layers[[1]], stopOnError = FALSE))) {

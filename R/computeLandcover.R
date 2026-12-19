@@ -18,11 +18,13 @@
 #' @param targetCRS Character. Output CRS, e.g. "EPSG:3035".
 #' @param force Logical. If TRUE, recompute and overwrite even if a valid
 #'   cached output already exists (e.g. a bug was found in the raw data).
+#' @param studyArea SpatVector or NULL. v7 (2026-12-18): if given (the official outline, EPSG:3035), CORINE is cropped to it and set to NA outside it before the proportions are
+#'   computed, so border cells get proportions over their German part (`germanPart.R`). NULL = the behaviour up to v6.
 #' @return Invisibly, a named list of output file paths, keyed
 #'   `"habitat_<resM>"`/`"landscape_<resM>"`.
 computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
                               habitatResolutions, landscapeResolutions,
-                              targetCRS, force = FALSE) {
+                              targetCRS, force = FALSE, studyArea = NULL) {
 
   rawFile <- file.path(landcoverRawDir, corineRawFilename(corineYear))
 
@@ -52,7 +54,9 @@ computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
   # already valid is skipped even when another entry needs recomputing.
   # A cached file counts only if it has exactly the layers of the CURRENT category list (a file made with the 3 categories of version 1 is recomputed).
   expectedLayers <- names(landcoverCategoriesCorine())
-  isCurrent <- function(f) isValidRasterFile(f) && identical(names(terra::rast(f)), expectedLayers)
+  gpTag <- if (is.null(studyArea)) NA_character_ else paste0("germanPart=v1:", studyAreaFingerprint(studyArea, 0))      # v7: sidecar with the way the border cells were made
+  gpOk <- function(f) { sc <- paste0(f, ".germanpart.txt"); have <- if (file.exists(sc)) readLines(sc, warn = FALSE)[1] else NA_character_; identical(have, gpTag) }
+  isCurrent <- function(f) isValidRasterFile(f) && identical(names(terra::rast(f)), expectedLayers) && gpOk(f)
   need <- vapply(outFiles, function(f) force || !isCurrent(f), logical(1))
 
   if (!any(need)) {
@@ -78,6 +82,10 @@ computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
     lc <- terra::project(lc, targetCRS, method = "near")
   }
 
+  if (!is.null(studyArea)) {                                                                  # v7: NA outside the outline, so the proportions are over the German part of a border cell
+    lc <- maskToOutlinePixels(lc, studyArea)
+    message("CORINE cropped and masked to the study area (border cells: German part only)")
+  }
   categories <- landcoverCategoriesCorine()
   message("Computing ", length(categories), " category proportions...")
 
@@ -89,12 +97,13 @@ computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
     message("    ", catName, " (codes: ", paste(codes, collapse = ", "), ")")
     for (nm in neededNames) {
       s <- scales[[nm]]
-      layersByScale[[nm]][[catName]] <- makeCategoryProportionLayer(lc, codes, s$res, catName, targetCRS)
+      layersByScale[[nm]][[catName]] <- makeCategoryProportionLayer(lc, codes, s$res, catName, targetCRS, keepNA = !is.null(studyArea))
     }
   }
 
   for (nm in neededNames) {
     terra::writeRaster(terra::rast(layersByScale[[nm]]), outFiles[[nm]], overwrite = TRUE)
+    gpFile <- paste0(outFiles[[nm]], ".germanpart.txt"); if (is.na(gpTag)) { if (file.exists(gpFile)) file.remove(gpFile) } else writeLines(gpTag, gpFile)
     message("  Saved ", nm, ": ", outFiles[[nm]])
   }
 

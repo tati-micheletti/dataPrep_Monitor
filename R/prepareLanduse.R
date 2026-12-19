@@ -23,7 +23,8 @@
 prepareLanduse <- function(landuseRawDir, processedRoot, landuseYears, targetCRS,
                             habitatResolutions, landscapeResolutions,
                             pythonScriptPath, requirementsPath, force = FALSE,
-                            preferHCTM = TRUE, recodeFile = file.path("data", "landuseRecodeCTMtoHCTM.csv")) {
+                            preferHCTM = TRUE, recodeFile = file.path("data", "landuseRecodeCTMtoHCTM.csv"),
+                            studyArea = NULL) {
 
   downloadLanduse(landuseRawDir = landuseRawDir,
                    pythonScriptPath = pythonScriptPath,
@@ -46,7 +47,8 @@ prepareLanduse <- function(landuseRawDir, processedRoot, landuseYears, targetCRS
                     targetCRS = targetCRS,
                     force = force,
                     preferHCTM = preferHCTM,
-                    recodeFile = recodeFile)
+                    recodeFile = recodeFile,
+                    studyArea = studyArea)
   })
   names(outFiles) <- landuseYears
 
