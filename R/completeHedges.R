@@ -101,7 +101,7 @@ repairHedgeGaps <- function(processedRoot, habitatResolutions, landscapeResoluti
   scales <- c(lapply(habitatResolutions, function(r) list(scaleName = "habitat", res = r)), lapply(landscapeResolutions, function(r) list(scaleName = "landscape", res = r))); rows <- list()
   for (s in scales) {
     d <- file.path(processedRoot, scaleLabel(s$res))
-    for (f in list.files(d, pattern = paste0("^landuse_[0-9]{4}_", s$scaleName, "_", basename(d), "[.]tif$"), full.names = TRUE)) { g <- fillHedgeGaps(f, dryRun = dryRun); if (!is.null(g)) rows[[length(rows) + 1]] <- g }
+    for (f in list.files(d, pattern = paste0("^landuse_[0-9]{4}_", s$scaleName, "_", basename(d), "[.]tif$"), full.names = TRUE)) { g <- fillHedgeGaps(f, dryRun = dryRun, maxCells = 60000L); if (!is.null(g)) rows[[length(rows) + 1]] <- g }
   }
   if (length(rows)) do.call(rbind, rows) else NULL
 }
@@ -165,11 +165,17 @@ fillHedgeGaps <- function(file, dryRun = FALSE, maxDistM = 1500, maxCells = 5000
 #' @return Invisibly, a data.frame (file, layer, naInsideStudyArea) of the layers with NA.
 checkNoNAInsideStudyArea <- function(processedRoot, area, climateScaleLabel = "scale_50", ebba2TrainingYear = 2017, stopIfNA = TRUE) {
   dirs <- list.dirs(processedRoot, recursive = FALSE, full.names = TRUE); dirs <- dirs[grepl("^scale_", basename(dirs))]
-  bad <- list(); n <- 0L
+  bad <- list(); n <- 0L; covCache <- new.env()
   terra::terraOptions(memmax = 8)                                                       # terra sizes its memory from the whole node, not from the Slurm limit: without a cap the masks of hundreds of files piled up and the job was killed (OOM, 29 Oct 2026)
   for (d in dirs) for (f in list.files(d, pattern = "[.]tif$", full.names = TRUE)) {
     if (basename(d) == climateScaleLabel && grepl(paste0("bioclim_[0-9]{4}-", ebba2TrainingYear, "_"), basename(f))) next
-    r <- terra::rast(f); na <- terra::mask(is.na(r), area, touches = TRUE)             # 1 = NA inside the area, 0 = value inside, NA outside
+    r <- terra::rast(f)
+    mc <- getOption("birdMonitor.minCoverShare", NULL)                                   # v7 2026-12-19: with the share rule a cell is "inside" when >= minCoverShare of it lies inside the outline (as in the reporting masks); cells the outline only touches by a sliver have no German pixel and are NA on purpose. Option unset = the old rule (touches = TRUE)
+    if (is.null(mc)) { m <- area; na <- terra::mask(is.na(r), m, touches = TRUE) } else {
+      key <- paste(c(as.vector(terra::ext(r)), terra::res(r), nrow(r), ncol(r)), collapse = "|")
+      if (!exists(key, envir = covCache, inherits = FALSE)) assign(key, terra::ifel(terra::rasterize(area, r[[1]], cover = TRUE) >= mc - 1e-9, 1, NA), envir = covCache)
+      na <- terra::mask(is.na(r), get(key, envir = covCache))
+    }                                                                                  # 1 = NA inside the area, 0 = value inside, NA outside
     cnt <- terra::global(na, "sum", na.rm = TRUE)[, 1]; n <- n + 1L
     if (any(cnt > 0)) bad[[length(bad) + 1]] <- data.frame(file = file.path(basename(d), basename(f)), layer = names(r)[cnt > 0], naInsideStudyArea = cnt[cnt > 0])
     rm(r, na); invisible(gc(verbose = FALSE))                                           # free the memory of this file before the next one
