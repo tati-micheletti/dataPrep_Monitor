@@ -95,13 +95,13 @@ completeHedges <- function(processedRoot, landuseYears, habitatResolutions, land
   invisible(if (length(rows)) do.call(rbind, rows) else data.frame(scale = character(), year = integer(), action = character(), from = integer()))
 }
 
-#' Repair the rim gaps (`fillHedgeGaps()`) of every land-use file of every scale; runs after the study-area crop (2026-11-06)
+#' Repair the rim gaps (`fillHedgeGaps()`) of every land-use file of every scale; runs after the study-area crop (2026-11-06). `area`: the outline (v7 structural check, see `fillHedgeGaps()`); NULL = the old count limit (5000).
 #' @return data.frame (scale, year, action, from) of the files repaired, or NULL.
-repairHedgeGaps <- function(processedRoot, habitatResolutions, landscapeResolutions, dryRun = FALSE) {
+repairHedgeGaps <- function(processedRoot, habitatResolutions, landscapeResolutions, dryRun = FALSE, area = NULL) {
   scales <- c(lapply(habitatResolutions, function(r) list(scaleName = "habitat", res = r)), lapply(landscapeResolutions, function(r) list(scaleName = "landscape", res = r))); rows <- list()
   for (s in scales) {
     d <- file.path(processedRoot, scaleLabel(s$res))
-    for (f in list.files(d, pattern = paste0("^landuse_[0-9]{4}_", s$scaleName, "_", basename(d), "[.]tif$"), full.names = TRUE)) { g <- fillHedgeGaps(f, dryRun = dryRun, maxCells = 60000L); if (!is.null(g)) rows[[length(rows) + 1]] <- g }
+    for (f in list.files(d, pattern = paste0("^landuse_[0-9]{4}_", s$scaleName, "_", basename(d), "[.]tif$"), full.names = TRUE)) { g <- fillHedgeGaps(f, dryRun = dryRun, area = area); if (!is.null(g)) rows[[length(rows) + 1]] <- g }
   }
   if (length(rows)) do.call(rbind, rows) else NULL
 }
@@ -115,17 +115,32 @@ repairHedgeGaps <- function(processedRoot, habitatResolutions, landscapeResoluti
 #' it takes the value of the nearest valid cell within `maxDistM` metres PLUS 1.5 cell sizes (the mean of the cells at equal distance; the larger grids overhang by up to about 1.1 km and a gap cell can lie a cell beyond that: in the v3 prep a 1 km cell north of Germany had its nearest valid neighbour 2,000 m away, and the neighbouring cell of a 5 km map is 5,000 m away). More than `maxCells` empty cells, or a cell with no valid neighbour within `maxDistM`, is NOT a rim effect and stops.
 #' A sidecar `<file>.hedgegaps` records the check (it is skipped while the file is not newer than the sidecar), so a second call changes nothing. The sidecar `.studyarea` is kept: the filled cells lie inside the mask.
 #'
-#' @param file Character. A processed land-use file. @param dryRun Logical. Only report. @param maxDistM Numeric. How far (m) to look for a valid neighbour, before the 1.5 cell sizes that are added. @param maxCells Integer. Safety limit.
+#' v7 (2026-12-20), `area` given (the outline): the check is structural, not a count. Only cells that count as inside (>= `getOption("birdMonitor.minCoverShare", 0.25)` of the cell inside the outline) are repaired; an empty hedge cell outside that
+#' rule lies in the margin beyond the outline, is not used by anything, and is neither counted nor filled. An empty cell in the DEEP INTERIOR (the cell and its 8 neighbours wholly inside the outline) is not a rim effect and stops. `maxCells` then
+#' no longer applies. (The first v7 prep stopped on 20,534 cells against a limit of 5,000; most of them were margin cells beyond the outline, and the limit had been set for another situation: the count was the wrong check.)
+#'
+#' @param file Character. A processed land-use file. @param dryRun Logical. Only report. @param maxDistM Numeric. How far (m) to look for a valid neighbour, before the 1.5 cell sizes that are added. @param maxCells Integer. Safety limit (only when `area` is NULL). @param area SpatVector or NULL. The outline (v7 rule above).
 #' @return NULL if nothing had to be filled, else a one-row data.frame (scale, year, action, from = number of cells).
-fillHedgeGaps <- function(file, dryRun = FALSE, maxDistM = 1500, maxCells = 5000L) {
+fillHedgeGaps <- function(file, dryRun = FALSE, maxDistM = 1500, maxCells = 5000L, area = NULL) {
   sc <- paste0(file, ".hedgegaps")
   if (!dryRun && file.exists(sc) && file.mtime(sc) >= file.mtime(file)) return(NULL)
   r <- terra::rast(file); nm <- names(r); ref <- setdiff(nm, "hedges")
   if (!"hedges" %in% nm || !length(ref)) return(NULL)
   h <- r[["hedges"]]
-  cl <- which(terra::values(is.na(h) & !is.na(r[[ref[1]]]), mat = FALSE) == 1)
+  gapR <- is.na(h) & !is.na(r[[ref[1]]]); nMargin <- 0L
   scl <- basename(dirname(file)); yr <- suppressWarnings(as.integer(sub("^landuse_([0-9]{4})_.*$", "\\1", basename(file))))
-  if (!length(cl)) { if (!dryRun) writeLines("0 gap cells", sc); return(NULL) }
+  if (!is.null(area)) {
+    mc <- getOption("birdMonitor.minCoverShare", 0.25)
+    cv <- terra::rasterize(area, h, cover = TRUE, background = 0)
+    inside <- cv >= mc - 1e-9
+    deep <- terra::focal(cv, w = 3, fun = "min", na.rm = TRUE, fillvalue = 0) >= 1 - 1e-9              # the cell and its 8 neighbours lie wholly inside the outline
+    nDeep <- terra::global(gapR & deep, "sum", na.rm = TRUE)[1, 1]
+    if (isTRUE(nDeep > 0)) stop("fillHedgeGaps(): ", nDeep, " empty hedge cell(s) in the deep interior of the outline in ", scl, "/", basename(file), ": this is not a rim effect; recompute the land use (rerunLanduse).")
+    nMargin <- as.integer(terra::global(gapR & !inside, "sum", na.rm = TRUE)[1, 1])
+    gapR <- gapR & inside; maxCells <- .Machine$integer.max
+  }
+  cl <- which(terra::values(gapR, mat = FALSE) == 1)
+  if (!length(cl)) { if (!dryRun) writeLines(paste0("0 gap cells", if (nMargin) paste0(" (", nMargin, " empty margin cells outside the outline left as they are)") else ""), sc); return(NULL) }
   if (length(cl) > maxCells) stop("fillHedgeGaps(): ", length(cl), " empty hedge cells in ", scl, "/", basename(file), " (limit ", maxCells, "): this is not a rim effect; recompute the land use (rerunLanduse).")
   if (dryRun) return(data.frame(scale = scl, year = yr, action = "would fill gaps", from = length(cl)))
   nr <- terra::nrow(h); nc <- terra::ncol(h); rc <- terra::rowColFromCell(h, cl); xy <- terra::xyFromCell(h, cl)
@@ -147,7 +162,7 @@ fillHedgeGaps <- function(file, dryRun = FALSE, maxDistM = 1500, maxCells = 5000
   for (i in 1:6) { if (suppressWarnings(file.remove(file))) break; invisible(gc()); Sys.sleep(0.5) }                      # Windows keeps the old file open until terra lets go; on EVE the first try works
   if (file.exists(file) || !file.rename(part, file)) stop("fillHedgeGaps(): could not replace ", file, " by the repaired copy ", part, "; the original is untouched or the repaired copy is left beside it.")
   sfStudy <- paste0(file, ".studyarea"); if (file.exists(sfStudy)) Sys.setFileTime(sfStudy, Sys.time())      # the crop is still valid (only cells inside the mask were filled): refresh the marker, or applyStudyAreaToProcessed() would see a file newer than its marker and crop it again
-  writeLines(paste0(length(cl), " gap cell(s) filled, farthest source ", format(max(dst), digits = 3), " m away; ", Sys.Date()), sc)
+  writeLines(paste0(length(cl), " gap cell(s) filled, farthest source ", format(max(dst), digits = 3), " m away", if (!is.null(area)) paste0("; ", nMargin, " empty margin cells outside the outline left as they are"), "; ", Sys.Date()), sc)
   first <- seq_len(min(6L, length(cl)))
   message("hedges gaps ", scl, "/", basename(file), ": ", length(cl), " empty cell(s) filled from the nearest valid cell (farthest source ", format(max(dst), digits = 3), " m away); first at (x, y) = ",
           paste(sprintf("(%.0f, %.0f)", xy[first, 1], xy[first, 2]), collapse = " "))
@@ -169,6 +184,7 @@ checkNoNAInsideStudyArea <- function(processedRoot, area, climateScaleLabel = "s
   terra::terraOptions(memmax = 8)                                                       # terra sizes its memory from the whole node, not from the Slurm limit: without a cap the masks of hundreds of files piled up and the job was killed (OOM, 29 Oct 2026)
   for (d in dirs) for (f in list.files(d, pattern = "[.]tif$", full.names = TRUE)) {
     if (basename(d) == climateScaleLabel && grepl(paste0("bioclim_[0-9]{4}-", ebba2TrainingYear, "_"), basename(f))) next
+    if (grepl("^solar_radiation_", basename(f))) next                                    # v7 2026-12-20: not a predictor, only the habitat reference grid (DECISIONS 2026-09-26); its 30 m source is not kept, so it is not rebuilt under the new outline
     r <- terra::rast(f)
     mc <- getOption("birdMonitor.minCoverShare", NULL)                                   # v7 2026-12-19: with the share rule a cell is "inside" when >= minCoverShare of it lies inside the outline (as in the reporting masks); cells the outline only touches by a sliver have no German pixel and are NA on purpose. Option unset = the old rule (touches = TRUE)
     if (is.null(mc)) { m <- area; na <- terra::mask(is.na(r), m, touches = TRUE) } else {

@@ -54,7 +54,7 @@ computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
   # already valid is skipped even when another entry needs recomputing.
   # A cached file counts only if it has exactly the layers of the CURRENT category list (a file made with the 3 categories of version 1 is recomputed).
   expectedLayers <- names(landcoverCategoriesCorine())
-  gpTag <- if (is.null(studyArea)) NA_character_ else paste0("germanPart=v1:", studyAreaFingerprint(studyArea, 0))      # v7: sidecar with the way the border cells were made
+  gpTag <- if (is.null(studyArea)) NA_character_ else paste0("germanPart=v2:", studyAreaFingerprint(studyArea, 0))      # v7: sidecar with the way the border cells were made (v2 2026-12-20: pixels the outline touches are kept, see maskToOutlinePixels)
   gpOk <- function(f) { sc <- paste0(f, ".germanpart.txt"); have <- if (file.exists(sc)) readLines(sc, warn = FALSE)[1] else NA_character_; identical(have, gpTag) }
   isCurrent <- function(f) isValidRasterFile(f) && identical(names(terra::rast(f)), expectedLayers) && gpOk(f)
   need <- vapply(outFiles, function(f) force || !isCurrent(f), logical(1))

@@ -51,7 +51,11 @@ renormalizeToGermanPart <- function(x, share) {
   out
 }
 
-#' Raw categorical raster -> cropped to the outline (plus a margin) and NA outside the outline (pixel centres)
+#' Raw categorical raster -> cropped to the outline (plus a margin) and NA outside the outline (pixels the outline touches are kept)
+#'
+#' v7 (2026-12-20): a pixel is kept when the outline touches it (`touches = TRUE`), not only when its centre lies inside. The reporting rule is "a cell counts when >= 25% of it lies inside the outline"
+#' (`sharedMinCoverShare`); with the centre rule a 200 m cell that is 25-50% inside could hold no 100 m pixel centre inside the outline and came out NA although it is reported (Tati, 2026-12-19).
+#' The price is that a kept border pixel can carry up to about half a pixel of foreign land; pixels without data in the raw map (sea) stay NA either way.
 #'
 #' The crop extent is snapped to 1000 m steps counted from the raster's own origin, so that the 200 m and 1 km grids made from the cropped raster are the same grids as the ones
 #' made from the whole raster (`regridToResolution()` anchors its grid at the lower-left corner of the aggregated raster).
@@ -62,5 +66,5 @@ maskToOutlinePixels <- function(r, studyArea, snapM = 1000, marginM = 5000) {
   hi <- function(v, o0) o0 + ceiling((v - o0) / snapM) * snapM
   ex <- terra::ext(max(o[1], lo(e[1] - marginM, o[1])), min(o[2], hi(e[2] + marginM, o[1])),
                    max(o[3], lo(e[3] - marginM, o[3])), min(o[4], hi(e[4] + marginM, o[3])))
-  terra::mask(terra::crop(r, ex), studyArea, touches = FALSE)
+  terra::mask(terra::crop(r, ex), studyArea, touches = TRUE)
 }

@@ -453,7 +453,7 @@ doEvent.dataPrep_Monitor = function(sim, eventTime, eventType) {
       if (identical(P(sim)$hedgesMode, "mean")) {                       # 2026-11-06: hedge rim gaps are repaired AFTER the crop (cells of the larger grids beyond the footprint of the older ones; DECISIONS 2026-11-05)
         hRes <- if (is.null(P(sim)$distinctHabitatResolutions)) P(sim)$habitatResolutionM else P(sim)$distinctHabitatResolutions
         lRes <- if (is.null(P(sim)$distinctLandscapeResolutions)) P(sim)$landscapeResolutionM else P(sim)$distinctLandscapeResolutions
-        repairHedgeGaps(file.path(inputPath(sim), "predictors", "processed"), hRes, lRes)
+        repairHedgeGaps(file.path(inputPath(sim), "predictors", "processed"), hRes, lRes, area = if (isTRUE(P(sim)$borderCellsGermanPart)) sim$studyArea else NULL)      # v7: structural check (completeHedges.R)
       }
       # ! ----- STOP EDITING ----- ! #
     },
