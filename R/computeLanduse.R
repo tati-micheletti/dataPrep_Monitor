@@ -87,7 +87,8 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
   schemeTag <- if (!preferHCTM) paste0("legacy-ctm-first|classes=", if (is.na(classFile)) "NA" else basename(classFile)) else      # CTM-first rule: the tag now carries the source file (product version is in its name); 2026-11-19
     paste0("hctm-first|classes=", if (is.na(classFile)) "NA" else basename(classFile), "|hedges=", if (is.na(hedgeFile)) "NA" else basename(hedgeFile),
            if (recode && !is.null(recodeFile) && file.exists(recodeFile)) paste0("|recode=", unname(tools::md5sum(recodeFile))) else "")
-  if (!is.null(studyArea)) schemeTag <- paste0(schemeTag, "|germanPart=v2:", studyAreaFingerprint(studyArea, 0))         # v7: border cells over the German part; a file made another way is recomputed
+  direct <- directGridOn()                                                                   # v7b (2026-12-21): proportions straight from the raw pixels onto the reference grid, outside pixels NA (directGrid.R)
+  if (!is.null(studyArea)) schemeTag <- paste0(schemeTag, if (direct) paste0("|germanPart=", directGridTag(), ":") else "|germanPart=v2:", studyAreaFingerprint(studyArea, 0))         # v7: border cells over the German part; a file made another way is recomputed
   schemeMatches <- function(f) {
     sc <- paste0(f, ".scheme.txt")
     if (!file.exists(sc)) return(startsWith(schemeTag, "legacy"))                            # files without a record were made by the old rule
@@ -145,10 +146,10 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
 
     if (recode) {
       # CTM class shares of the cell -> the class shares HCTM would have mapped (hedges stay the CTM hedges)
-      fr <- lapply(names(ctmCats), function(cn) makeCategoryProportionLayer(cropMap, ctmCats[[cn]], s$res, cn, targetCRS))
+      fr <- lapply(names(ctmCats), function(cn) makeCategoryProportionLayer(cropMap, ctmCats[[cn]], s$res, cn, targetCRS, inside = if (direct) insideCrop else NULL))
       names(fr) <- names(ctmCats)
-      mapped <- if (all(c("other_mapped", "nodata") %in% rownames(P))) makeMappedShareLayer(cropMap, s$res, targetCRS) else NULL      # 2026-11-06
-      if (!is.null(studyArea)) {                                                                                                  # v7: border cells over the German part (germanPart.R); BEFORE the recode
+      mapped <- if (all(c("other_mapped", "nodata") %in% rownames(P))) makeMappedShareLayer(cropMap, s$res, targetCRS, inside = if (direct) insideCrop else NULL) else NULL      # 2026-11-06
+      if (!is.null(studyArea) && !direct) {                                                                                                  # v7: border cells over the German part (germanPart.R); BEFORE the recode
         gShare <- germanShareFromInside(insideCrop, s$res, targetCRS)
         fr <- lapply(fr, renormalizeToGermanPart, share = gShare)
         if (!is.null(mapped)) mapped <- renormalizeToGermanPart(mapped, gShare)
@@ -156,20 +157,20 @@ computeLanduse <- function(year, landuseRawDir, processedRoot,
       layers <- applyLanduseRecode(fr, P, mapped = mapped)
       layers[["hedges"]] <- fr[["hedges"]]
     } else {
-      gShare <- if (!is.null(insideCrop)) germanShareFromInside(insideCrop, s$res, targetCRS) else NULL
+      gShare <- if (!is.null(insideCrop) && !direct) germanShareFromInside(insideCrop, s$res, targetCRS) else NULL
       for (cn in setdiff(names(classScheme$cats), "hedges")) {
         message("    ", nm, ": ", cn)
-        lay <- makeCategoryProportionLayer(cropMap, classScheme$cats[[cn]], s$res, cn, targetCRS)
+        lay <- makeCategoryProportionLayer(cropMap, classScheme$cats[[cn]], s$res, cn, targetCRS, inside = if (direct) insideCrop else NULL)
         layers[[cn]] <- if (!is.null(gShare)) renormalizeToGermanPart(lay, gShare) else lay
       }
       if (is.null(hedgeMap)) {
         # no CTM map this year: hedges not mapped -- fill with NA
-        na <- makeCategoryProportionLayer(cropMap, -9999, s$res, "hedges", targetCRS)
+        na <- makeCategoryProportionLayer(cropMap, -9999, s$res, "hedges", targetCRS, inside = if (direct) insideCrop else NULL)
         na[] <- NA
         layers[["hedges"]] <- na
       } else {
-        hl <- makeCategoryProportionLayer(hedgeMap, ctmCats[["hedges"]], s$res, "hedges", targetCRS)
-        if (!is.null(insideHedge)) hl <- renormalizeToGermanPart(hl, if (identical(hedgeFile, classFile)) gShare else germanShareFromInside(insideHedge, s$res, targetCRS))      # v7: over the German part, on the hedge map's own grid
+        hl <- makeCategoryProportionLayer(hedgeMap, ctmCats[["hedges"]], s$res, "hedges", targetCRS, inside = if (direct) insideHedge else NULL)
+        if (!is.null(insideHedge) && !direct) hl <- renormalizeToGermanPart(hl, if (identical(hedgeFile, classFile)) gShare else germanShareFromInside(insideHedge, s$res, targetCRS))      # v7: over the German part, on the hedge map's own grid
         # The hedges come from CTM (10 m), the classes from HCTM (30 m): the two maps have another extent and another grid origin,
         # so the hedge layer is put on the grid of the class layers before they are stacked (found 2026-11-04: "[rast] extents do not match" in 2017)
         if (!isTRUE(terra::compareGeom(hl, layers[[1]], stopOnError = FALSE))) {

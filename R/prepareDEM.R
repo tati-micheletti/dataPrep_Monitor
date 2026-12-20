@@ -18,10 +18,11 @@
 #' @param force Logical. If TRUE, recompute and overwrite every intermediate
 #'   and output step even if a valid cached file already exists (e.g. a bug
 #'   was found in the raw DEM tiles).
+#' @param studyArea SpatVector or NULL. Direct grid only (v7b): 30 m pixels outside the outline are NA before the cell average.
 #' @return Invisibly, a named list of output DEM derivative file paths.
 prepareDEM <- function(demRawDir, processedDir, processedRoot, bboxVec, targetCRS,
                         habitatResolutions, landscapeResolutions,
-                        pythonScriptPath, requirementsPath, force = FALSE) {
+                        pythonScriptPath, requirementsPath, force = FALSE, studyArea = NULL) {
 
   # Every per-scale output already there -> nothing to do. Returns before
   # touching Python, the raw tiles or the 30 m intermediates (processDEM()
@@ -43,7 +44,8 @@ prepareDEM <- function(demRawDir, processedDir, processedRoot, bboxVec, targetCR
              targetCRS = targetCRS,
              habitatResolutions = habitatResolutions,
              landscapeResolutions = landscapeResolutions,
-             force = force)
+             force = force,
+             studyArea = studyArea)
 }
 
 #' Expected per-scale DEM output files, named as `processDEM()` writes them:

@@ -22,10 +22,11 @@
 #' @param force Logical. If TRUE, recompute and overwrite every intermediate
 #'   and output step even if a valid cached file already exists (e.g. a bug
 #'   was found in the raw DEM tiles).
+#' @param studyArea SpatVector or NULL. Direct grid only (v7b): 30 m pixels whose centre lies outside the outline are NA before the cell average (`directGrid.R`).
 #' @return Invisibly, a named list of output file paths per scale-entry/layer.
 processDEM <- function(demRawDir, processedDir, processedRoot, targetCRS,
                         habitatResolutions, landscapeResolutions,
-                        force = FALSE) {
+                        force = FALSE, studyArea = NULL) {
 
   dir.create(processedDir, recursive = TRUE, showWarnings = FALSE)
 
@@ -127,6 +128,13 @@ processDEM <- function(demRawDir, processedDir, processedRoot, targetCRS,
     if (scaleName == "habitat") names(derivatives) else setdiff(names(derivatives), "solar_radiation")
   }
 
+  if (directGridOn()) {                                                                                  # v7b: the 30 m DEM and slope cover all of Europe: cut them to the reference grids first (windowed reads, nothing is copied)
+    ee <- referenceExtent(c(habitatResolutions, landscapeResolutions), targetCRS)
+    derivatives <- lapply(derivatives, function(d) terra::crop(d, ee, snap = "out"))
+    dem30m <- derivatives[["elevation"]]
+  }
+  inside30m <- if (directGridOn() && !is.null(studyArea)) germanInsideRaster(dem30m, studyArea) else NULL      # v7b: the German pixels of the 30 m DEM, made once for all layers and scales
+
   outFiles <- list()
   for (scaleKey in names(scales)) {
     scaleCfg <- scales[[scaleKey]]
@@ -140,7 +148,8 @@ processDEM <- function(demRawDir, processedDir, processedRoot, targetCRS,
         outputDir = scaleCfg$dir,
         targetResM = scaleCfg$res,
         targetCRS = targetCRS,
-        force = force)
+        force = force,
+        inside30m = inside30m)
     }
   }
 

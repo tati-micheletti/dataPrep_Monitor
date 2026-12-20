@@ -16,7 +16,7 @@
 #' @return Invisibly, a named list of output file paths per CORINE year.
 prepareDistToWoodland <- function(landcoverRawDir, processedRoot, targetCRS,
                                     habitatResolutions, landscapeResolutions,
-                                    force = FALSE) {
+                                    force = FALSE, studyArea = NULL) {
 
   corineYears <- as.integer(names(corineYearMap()))
 
@@ -30,7 +30,8 @@ prepareDistToWoodland <- function(landcoverRawDir, processedRoot, targetCRS,
                            habitatResolutions = habitatResolutions,
                            landscapeResolutions = landscapeResolutions,
                            targetCRS = targetCRS,
-                           force = force)
+                           force = force,
+                           studyArea = studyArea)
   })
   names(outFiles) <- corineYears
 

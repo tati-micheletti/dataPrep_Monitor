@@ -26,7 +26,7 @@
 #'   `"habitat_<resM>"`/`"landscape_<resM>"`.
 computeDistToWoodland <- function(corineYear, landcoverRawDir, processedRoot,
                                     habitatResolutions, landscapeResolutions,
-                                    targetCRS, force = FALSE) {
+                                    targetCRS, force = FALSE, studyArea = NULL) {
 
   rawFile <- file.path(landcoverRawDir, corineRawFilename(corineYear))
 
@@ -78,6 +78,7 @@ computeDistToWoodland <- function(corineYear, landcoverRawDir, processedRoot,
 
   message("Computing distance to nearest forest cell...")
   distNative <- terra::distance(forestMask)
+  if (directGridOn() && !is.null(studyArea)) distNative <- maskRasterToOutlineShare(distNative, studyArea, minShare = 0.25)      # v7b: only the German part of a border cell is averaged (the forest across the border still counts for the distance)
   names(distNative) <- "dist_to_woodland"
   # Force-materialize the computed (not read-from-disk) distance surface --
   # see combineLayersSafely.R's docstring / DECISIONS.md 2026-09-28 for why.
@@ -86,9 +87,13 @@ computeDistToWoodland <- function(corineYear, landcoverRawDir, processedRoot,
   neededNames <- names(scales)[need]
   for (nm in neededNames) {
     s <- scales[[nm]]
-    fact <- round(s$res / terra::res(distNative)[1])
-    distAgg <- terra::aggregate(distNative, fact = fact, fun = "mean", na.rm = TRUE)
-    distProj <- regridToResolution(distAgg, s$res, targetCRS, method = "bilinear")
+    if (directGridOn()) {
+      distProj <- directToGrid(distNative, s$res, targetCRS)
+    } else {
+      fact <- round(s$res / terra::res(distNative)[1])
+      distAgg <- terra::aggregate(distNative, fact = fact, fun = "mean", na.rm = TRUE)
+      distProj <- regridToResolution(distAgg, s$res, targetCRS, method = "bilinear")
+    }
     names(distProj) <- "dist_to_woodland"
     terra::writeRaster(distProj, outFiles[[nm]], overwrite = TRUE)
     message("  Saved ", nm, ": ", outFiles[[nm]])

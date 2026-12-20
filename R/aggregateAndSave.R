@@ -8,9 +8,10 @@
 #' @param targetCRS Character. Output CRS, e.g. "EPSG:3035".
 #' @param force Logical. If TRUE, recompute and overwrite even if a valid
 #'   cached output already exists (e.g. a bug was found in the raw data).
+#' @param inside30m SpatRaster 0/1 on the grid of `rast30m` or NULL. Direct grid only (v7b): pixels with 0 (outside the outline) are NA before the average.
 #' @return Invisibly, the path to the saved raster.
 aggregateAndSave <- function(rast30m, scaleName, layerName, outputDir,
-                              targetResM, targetCRS, force = FALSE) {
+                              targetResM, targetCRS, force = FALSE, inside30m = NULL) {
 
   # Resolution appended to the filename itself (not just the containing
   # scaleLabel()-named folder) as a second, redundant safety layer -- if a
@@ -27,9 +28,14 @@ aggregateAndSave <- function(rast30m, scaleName, layerName, outputDir,
 
   message("  Aggregating ", layerName, " to ", scaleName, " (", targetResM, "m)...")
 
-  fact <- round(targetResM / 30)
-  rAgg <- terra::aggregate(rast30m, fact = fact, fun = "mean", na.rm = TRUE)
-  rProj <- regridToResolution(rAgg, targetResM, targetCRS, method = "bilinear")
+  if (directGridOn()) {                                                       # v7b: average of the raw 30 m pixels (German part) inside each cell of the reference grid (directGrid.R)
+    x <- if (is.null(inside30m)) rast30m else terra::mask(rast30m, inside30m, maskvalues = 0)
+    rProj <- directToGrid(x, targetResM, targetCRS)
+  } else {
+    fact <- round(targetResM / 30)
+    rAgg <- terra::aggregate(rast30m, fact = fact, fun = "mean", na.rm = TRUE)
+    rProj <- regridToResolution(rAgg, targetResM, targetCRS, method = "bilinear")
+  }
   names(rProj) <- layerName
   terra::writeRaster(rProj, outFile, overwrite = TRUE)
   message("  Saved: ", outFile)

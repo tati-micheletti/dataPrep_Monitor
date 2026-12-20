@@ -54,7 +54,8 @@ computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
   # already valid is skipped even when another entry needs recomputing.
   # A cached file counts only if it has exactly the layers of the CURRENT category list (a file made with the 3 categories of version 1 is recomputed).
   expectedLayers <- names(landcoverCategoriesCorine())
-  gpTag <- if (is.null(studyArea)) NA_character_ else paste0("germanPart=v2:", studyAreaFingerprint(studyArea, 0))      # v7: sidecar with the way the border cells were made (v2 2026-12-20: pixels the outline touches are kept, see maskToOutlinePixels)
+  direct <- directGridOn()                                                                                              # v7b (2026-12-21): directGrid.R, pixels with < 25% inside the outline are NA, share straight onto the reference grid
+  gpTag <- if (is.null(studyArea)) NA_character_ else paste0(if (direct) paste0("germanPart=", directGridTag(), ":") else "germanPart=v2:", studyAreaFingerprint(studyArea, 0))      # v7: sidecar with the way the border cells were made (v2 2026-12-20: pixels the outline touches are kept, see maskToOutlinePixels)
   gpOk <- function(f) { sc <- paste0(f, ".germanpart.txt"); have <- if (file.exists(sc)) readLines(sc, warn = FALSE)[1] else NA_character_; identical(have, gpTag) }
   isCurrent <- function(f) isValidRasterFile(f) && identical(names(terra::rast(f)), expectedLayers) && gpOk(f)
   need <- vapply(outFiles, function(f) force || !isCurrent(f), logical(1))
@@ -83,8 +84,13 @@ computeLandcover <- function(corineYear, landcoverRawDir, processedRoot,
   }
 
   if (!is.null(studyArea)) {                                                                  # v7: NA outside the outline, so the proportions are over the German part of a border cell
-    lc <- maskToOutlinePixels(lc, studyArea)
-    message("CORINE cropped and masked to the study area (border cells: German part only)")
+    if (direct) {
+      lc <- maskRasterToOutlineShare(lc, studyArea, minShare = 0.25)                                      # a pixel is NA if more than 75% of it lies outside the outline
+      message("CORINE cropped; pixels with less than 25% of their area inside the outline set to NA (direct grid)")
+    } else {
+      lc <- maskToOutlinePixels(lc, studyArea)
+      message("CORINE cropped and masked to the study area (border cells: German part only)")
+    }
   }
   categories <- landcoverCategoriesCorine()
   message("Computing ", length(categories), " category proportions...")

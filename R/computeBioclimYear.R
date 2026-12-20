@@ -86,10 +86,13 @@ computeBioclimYear <- function(targetYear, windowLength, climateOutputDir,
   tmaxCelsius <- tmaxStack - 273.15
   # prec: already in mm/month from daily aggregation
 
-  message("Reprojecting to ", targetCRS, " at ", climateResolutionM / 1000, "km...")
-  tminProj <- terra::project(tminCelsius, targetCRS, res = climateResolutionM, method = "bilinear")
-  tmaxProj <- terra::project(tmaxCelsius, targetCRS, res = climateResolutionM, method = "bilinear")
-  precProj <- terra::project(precStack, targetCRS, res = climateResolutionM, method = "bilinear")
+  # v7b (2026-12-21, direct grid): the ~1 km source cells are AVERAGED into the 50 km cells (weighted by overlap) instead of being read at the cell centre by bilinear interpolation
+  # (`directGrid.R`); the 50 km grid is the same one (its origin comes from the extent of the source, not from the method).
+  projMethod <- if (directGridOn()) "average" else "bilinear"
+  message("Reprojecting to ", targetCRS, " at ", climateResolutionM / 1000, "km (", projMethod, ")...")
+  tminProj <- terra::project(tminCelsius, targetCRS, res = climateResolutionM, method = projMethod)
+  tmaxProj <- terra::project(tmaxCelsius, targetCRS, res = climateResolutionM, method = projMethod)
+  precProj <- terra::project(precStack, targetCRS, res = climateResolutionM, method = projMethod)
 
   message("Computing BIO1-19 at ", climateResolutionM / 1000, "km resolution...")
   bv <- dismo::biovars(prec = raster::stack(precProj),

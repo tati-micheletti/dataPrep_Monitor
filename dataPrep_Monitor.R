@@ -351,7 +351,8 @@ doEvent.dataPrep_Monitor = function(sim, eventTime, eventType) {
           landscapeResolutions = landscapeResolutions,
           pythonScriptPath = file.path(modulePath(sim), currentModule(sim), "python", "download_dem.py"),
           requirementsPath = file.path(modulePath(sim), currentModule(sim), "python", "requirements.txt"),
-          force = P(sim)$rerunDEM)
+          force = P(sim)$rerunDEM,
+          studyArea = sim$studyArea)
       }
       # ! ----- STOP EDITING ----- ! #
     },
@@ -418,7 +419,8 @@ doEvent.dataPrep_Monitor = function(sim, eventTime, eventType) {
           targetCRS = P(sim)$targetCRS,
           habitatResolutions = habitatResolutions,
           landscapeResolutions = landscapeResolutions,
-          force = P(sim)$rerunDerivedCovariates)
+          force = P(sim)$rerunDerivedCovariates,
+          studyArea = sim$studyArea)
 
         heterogeneityPaths <- prepareHeterogeneityIndex(
           processedRoot = processedRoot,

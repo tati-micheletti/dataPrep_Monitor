@@ -36,10 +36,16 @@ applyLanduseRecode <- function(fracs, P, toClasses = setdiff(colnames(P), c("hed
 
 #' Share of each cell that the categorical map covers (not NA), on the grid of the class proportions (2026-11-06)
 #' Same steps as `makeCategoryProportionLayer()`, with "is not NA" instead of "is in these codes".
-makeMappedShareLayer <- function(categoricalMap, targetRes, targetCRS) {
+makeMappedShareLayer <- function(categoricalMap, targetRes, targetCRS, inside = NULL) {
   binary <- terra::app(categoricalMap, function(x) as.integer(!is.na(x)))
-  prop <- terra::aggregate(binary, fact = round(targetRes / terra::res(categoricalMap)[1]), fun = "mean", na.rm = TRUE)
-  prop <- regridToResolution(prop, targetRes, targetCRS, method = "bilinear"); names(prop) <- "mapped"; prop
+  if (directGridOn()) {                                                       # v7b (directGrid.R)
+    if (!is.null(inside)) binary <- terra::mask(binary, inside, maskvalues = 0)
+    prop <- directToGrid(binary, targetRes, targetCRS)
+  } else {
+    prop <- terra::aggregate(binary, fact = round(targetRes / terra::res(categoricalMap)[1]), fun = "mean", na.rm = TRUE)
+    prop <- regridToResolution(prop, targetRes, targetCRS, method = "bilinear")
+  }
+  names(prop) <- "mapped"; prop
 }
 
 #' Stamp of the land-use file a derived layer (heterogeneity, unmapped share) is computed from
