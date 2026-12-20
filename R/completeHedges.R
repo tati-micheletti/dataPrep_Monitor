@@ -133,7 +133,7 @@ fillHedgeGaps <- function(file, dryRun = FALSE, maxDistM = 1500, maxCells = 5000
     mc <- getOption("birdMonitor.minCoverShare", 0.25)
     cv <- terra::rasterize(area, h, cover = TRUE, background = 0)
     inside <- cv >= mc - 1e-9
-    deep <- terra::focal(cv, w = 3, fun = "min", na.rm = TRUE, fillvalue = 0) >= 1 - 1e-9              # the cell and its 8 neighbours lie wholly inside the outline
+    deep <- terra::focal(cv, w = 3, fun = "min", na.rm = TRUE, fillvalue = 0) >= 0.99              # the cell and its 8 neighbours lie (all but) wholly inside the outline; rasterize(cover = TRUE) is an estimate, a wholly inside cell comes out a little below 1 (synthetic test: never exactly 1)
     nDeep <- terra::global(gapR & deep, "sum", na.rm = TRUE)[1, 1]
     if (isTRUE(nDeep > 0)) stop("fillHedgeGaps(): ", nDeep, " empty hedge cell(s) in the deep interior of the outline in ", scl, "/", basename(file), ": this is not a rim effect; recompute the land use (rerunLanduse).")
     nMargin <- as.integer(terra::global(gapR & !inside, "sum", na.rm = TRUE)[1, 1])
