@@ -50,6 +50,8 @@ computeBioclimYear <- function(targetYear, windowLength, climateOutputDir,
     message("Cache found but incomplete, recomputing...")
   }
 
+  # 2026-12-21: terra keeps the big Europe rasters in C++ memory that R's garbage collector frees late; without this the prep job of v7 was killed (out of memory, 64 GB) in the third window
+  gc(verbose = FALSE)
   message("Target year: ", targetYear, "| Window: ", startYr, "-", endYr)
   message("Sources: tasmin/tasmax monthly <=", monthlyMaxYr,
           ", daily >", monthlyMaxYr, "; prec daily throughout")
@@ -100,6 +102,7 @@ computeBioclimYear <- function(targetYear, windowLength, climateOutputDir,
     precProj <- terra::project(precStack, targetCRS, res = climateResolutionM, method = "bilinear")
   }
 
+  rm(tminMonths, tmaxMonths, precMonths, tminStack, tmaxStack, precStack, tminCelsius, tmaxCelsius); gc(verbose = FALSE)   # the Europe-wide monthly maps are not needed any more
   message("Computing BIO1-19 at ", climateResolutionM / 1000, "km resolution...")
   bv <- dismo::biovars(prec = raster::stack(precProj),
                         tmin = raster::stack(tminProj),
@@ -110,5 +113,6 @@ computeBioclimYear <- function(targetYear, windowLength, climateOutputDir,
 
   terra::writeRaster(result, outFile, overwrite = TRUE)
   message("Saved: ", basename(outFile))
+  rm(result, bv, tminProj, tmaxProj, precProj); gc(verbose = FALSE)
   invisible(outFile)
 }
