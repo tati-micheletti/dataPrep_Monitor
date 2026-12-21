@@ -75,4 +75,20 @@ map <- rast(nrows = 100, ncols = 120, xmin = gx, xmax = gx + 1200, ymin = gy, ym
 ins <- map; values(ins) <- 1; ins[, 61:120] <- 0                                         # right half outside
 p <- makeCategoryProportionLayer(map, 5, 200, "x", CRS, inside = ins); pv <- as.matrix(p, wide = TRUE)
 check("share over the inside pixels only (=1 where any pixel is inside), NA where none is", all(pv[1:5, 1:3] == 1) && all(is.na(pv[1:5, 4:6])))
+
+# 7. exact 25% rule only where the outline cuts a pixel: same as rasterize(cover = TRUE) >= 0.25 on the whole raster; pixels the boundary does not touch keep the centre rule
+set.seed(2)
+pg <- rast(nrows = 150, ncols = 200, xmin = 1000, xmax = 3000, ymin = 2000, ymax = 3500, crs = CRS)
+wk <- function(m) paste0("(", paste(apply(m, 1, function(r) paste(r, collapse = " ")), collapse = ", "), ")")
+ring <- cbind(c(1213, 2468, 2760, 2210, 1090, 1213), c(2150, 2310, 3040, 3390, 3100, 2150)); hole <- cbind(c(1700, 1900, 1900, 1700, 1700), c(2600, 2640, 2900, 2860, 2600))
+poly <- vect(paste0("POLYGON(", wk(ring), ", ", wk(hole), ")"), crs = CRS)
+covv <- values(rasterize(poly, pg, cover = TRUE, background = 0))[, 1]; full <- as.integer(covv >= 0.25); tie <- abs(covv - 0.25) < 1e-3     # pixels cut at exactly 25% are a floating-point tie, left out of the comparison
+for (bp in c(7L, 16L, 50L)) {
+  ex <- insideByPixelShare(pg, poly, 0.25, blockPx = bp)
+  check(sprintf("exact rule on boundary blocks (%d px) = cover >= 25%% on the whole raster", bp), all(as.integer(values(ex)[, 1])[!tie] == full[!tie]))
+}
+cen <- as.integer(values(rasterize(poly, pg, field = 1, background = 0, touches = FALSE))[, 1])
+tch <- values(rasterize(as.lines(poly), pg, field = 1, touches = TRUE))[, 1]
+check("only pixels touched by the boundary differ from the centre rule", all(is.na(tch[full != cen])) == FALSE && all(!is.na(tch[full != cen])))
+check("the exact rule changes some pixels (the test is not trivial)", sum(full != cen) > 5)
 cat(sprintf("\n%d ok, %d failed\n", ok, bad)); if (bad > 0) quit(status = 1)

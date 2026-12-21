@@ -20,6 +20,7 @@ NULL
 #' (`germanShareFromInside()`), so numerator and denominator of the border correction carry exactly the same blur, whatever the pixel size (10 m, 30 m).
 #' @param map SpatRaster (EPSG:3035), the raw crop map. @param studyArea SpatVector, the outline (pixel centres decide). @return SpatRaster 0/1 (file-backed temporary file).
 germanInsideRaster <- function(map, studyArea) {
+  if (directGridOn()) return(insideByPixelShare(map, studyArea, minShare = getOption("birdMonitor.minPixelShare", 0.25)))   # v7: exact 25% rule where the outline cuts a pixel (directGrid.R)
   tmpl <- terra::rast(map[[1]])
   terra::rasterize(studyArea, tmpl, field = 1, background = 0, touches = FALSE, filename = tempfile(fileext = ".tif"), overwrite = TRUE, wopt = list(datatype = "INT1U"))
 }
