@@ -14,13 +14,25 @@
 #' @name germanPart
 NULL
 
+# files of the inside rasters made in this R session (direct grid), keyed by grid + outline
+.insideCache <- new.env(parent = emptyenv())
+
 #' Pixels of a raw map that lie inside the outline (1) or outside it (0), at the map's own resolution (v7 method B, 2026-12-19)
 #'
 #' Exact share instead of the estimate of `germanShareLayer()`: the pixels of the raw map are counted, and the count goes through the SAME aggregate + regrid steps as the class proportions
 #' (`germanShareFromInside()`), so numerator and denominator of the border correction carry exactly the same blur, whatever the pixel size (10 m, 30 m).
 #' @param map SpatRaster (EPSG:3035), the raw crop map. @param studyArea SpatVector, the outline (pixel centres decide). @return SpatRaster 0/1 (file-backed temporary file).
 germanInsideRaster <- function(map, studyArea) {
-  if (directGridOn()) return(insideByPixelShare(map, studyArea, minShare = getOption("birdMonitor.minPixelShare", 0.25)))   # v7: exact 25% rule where the outline cuts a pixel (directGrid.R)
+  if (directGridOn()) {                                                                      # v7: exact 25% rule where the outline cuts a pixel (directGrid.R)
+    # the same grid and outline give the same answer for every year: made once per R session (the 10 m map of one year takes a while)
+    key <- paste(c(format(as.vector(terra::ext(map)), digits = 15), terra::res(map), terra::nrow(map), terra::ncol(map), format(as.vector(terra::ext(studyArea)), digits = 15), terra::nrow(studyArea),
+                   getOption("birdMonitor.minPixelShare", 0.25)), collapse = "_")
+    f <- .insideCache[[key]]
+    if (!is.null(f) && file.exists(f)) return(terra::rast(f))
+    out <- insideByPixelShare(map, studyArea, minShare = getOption("birdMonitor.minPixelShare", 0.25))
+    .insideCache[[key]] <- terra::sources(out)[1]
+    return(out)
+  }
   tmpl <- terra::rast(map[[1]])
   terra::rasterize(studyArea, tmpl, field = 1, background = 0, touches = FALSE, filename = tempfile(fileext = ".tif"), overwrite = TRUE, wopt = list(datatype = "INT1U"))
 }
